@@ -1,0 +1,9 @@
+
+**/venv/
+**/sai/
+**/.venv/
+**/__pycache__/
+**/*.pyc
+.git/
+.pytest_cache/
+

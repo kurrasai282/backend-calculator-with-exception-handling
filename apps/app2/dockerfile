@@ -1,0 +1,65 @@
+
+# ==========================================
+# STAGE 1: BUILDER
+# ==========================================
+FROM python:3.12-slim AS builder
+
+WORKDIR /build
+
+# Step 1: Copy requirements
+COPY apps/app2/requirements.txt .
+
+# Step 2: Install dependencies
+RUN pip install --no-cache-dir \
+    --prefix=/install \
+    -r requirements.txt
+
+# Step 3: Copy application source code
+COPY apps/ ./apps/
+COPY shared/ ./shared/
+
+# Step 4: Convert .py files into .pyc bytecode
+RUN python -m compileall -b -q apps shared
+
+# Step 5: Remove original Python source files
+RUN find apps shared -type f -name "*.py" -delete
+
+
+# ==========================================
+# STAGE 2: PRODUCTION
+# ==========================================
+FROM python:3.12-slim AS production
+
+WORKDIR /app
+
+# Step 6: Copy installed dependencies
+COPY --from=builder /install/ /usr/local/
+
+# Step 7: Copy compiled bytecode
+COPY --from=builder /build/apps/ ./apps/
+COPY --from=builder /build/shared/ ./shared/
+
+# Step 8: Configure Python
+ENV PYTHONPATH="/app/shared:/app"
+ENV PYTHONDONTWRITEBYTECODE=1
+
+# Step 9: Create non-root user
+RUN groupadd --system --gid 10001 appgroup && \
+    useradd --system --uid 10002 \
+    --gid appgroup \
+    --create-home \
+    --shell /usr/sbin/nologin appuser
+
+# Step 10: Set permissions
+RUN chown -R root:root /app && \
+    find /app -type d -exec chmod 555 {} \; && \
+    find /app -type f -exec chmod 444 {} \;
+
+# Step 11: Run as non-root user
+USER 10002:10001
+
+# Step 12: Expose application port
+EXPOSE 8005
+
+# Step 13: Start FastAPI application
+CMD ["uvicorn", "apps.app2.main:app", "--host", "0.0.0.0", "--port", "8005"]

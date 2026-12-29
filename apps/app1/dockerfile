@@ -1,0 +1,65 @@
+
+# =========================================
+# STAGE 1: BUILDER
+# =========================================
+FROM python:3.12-slim AS builder
+
+WORKDIR /build
+
+# Install App1 dependencies
+COPY apps/app1/requirements.txt ./requirements.txt
+
+RUN pip install --no-cache-dir \
+    --prefix=/install \
+    -r requirements.txt
+
+# Copy complete application packages
+COPY apps/ ./apps/
+COPY shared/ ./shared/
+
+# Compile Python files into bytecode
+RUN python -m compileall -b -q apps shared
+
+# Remove original Python source files
+RUN find apps shared -type f -name "*.py" -delete
+
+# Remove unnecessary cache directories
+RUN find apps shared -type d -name "__pycache__" -exec rm -rf {} +
+
+
+# =========================================
+# STAGE 2: PRODUCTION
+# =========================================
+FROM python:3.12-slim AS production
+
+WORKDIR /app
+
+# Copy installed dependencies
+COPY --from=builder /install/ /usr/local/
+
+# Copy compiled application bytecode
+COPY --from=builder /build/apps/ ./apps/
+COPY --from=builder /build/shared/ ./shared/
+
+# Configure Python imports
+ENV PYTHONPATH="/app/shared:/app"
+ENV PYTHONDONTWRITEBYTECODE=1
+
+# Create non-root user
+RUN groupadd --system --gid 10001 appgroup && \
+    useradd --system --uid 10002 --gid appgroup \
+    --create-home --shell /usr/sbin/nologin appuser
+
+# Set application files to read-only
+RUN chown -R root:root /app && \
+    find /app -type d -exec chmod 555 {} \; && \
+    find /app -type f -exec chmod 444 {} \;
+
+# Run as non-root user
+USER appuser
+
+# Application port
+EXPOSE 8020
+
+# Start App1
+CMD ["uvicorn", "apps.app1.main:app", "--host", "0.0.0.0", "--port", "8020"]

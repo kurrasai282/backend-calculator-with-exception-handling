@@ -18,12 +18,14 @@ SERVICE_URLS = {
 
 
 class ReportRequest(BaseModel):
+    """Represent the two numeric inputs required for a report."""
+
     a: float = Field(..., allow_inf_nan=False)
     b: float = Field(..., allow_inf_nan=False)
 
 
 def call_service(name: str, base_url: str, a: float, b: float):
-    """Call one service with a finite timeout; return a normalized result."""
+    """Call one calculation service and return its normalized result."""
     try:
         response = requests.post(
             f"{base_url}/calculate",
@@ -32,7 +34,11 @@ def call_service(name: str, base_url: str, a: float, b: float):
         )
         response.raise_for_status()
         body = response.json()
-        return name, {"status": "ok", "result": body["result"], "summary": body["summary"]}
+        return name, {
+            "status": "ok",
+            "result": body["result"],
+            "summary": body["summary"],
+        }
     except requests.Timeout:
         return name, {"status": "error", "message": "Service timed out"}
     except requests.ConnectionError:
@@ -41,17 +47,23 @@ def call_service(name: str, base_url: str, a: float, b: float):
         status = exc.response.status_code if exc.response is not None else "unknown"
         return name, {"status": "error", "message": f"Service returned HTTP {status}"}
     except (ValueError, KeyError):
-        return name, {"status": "error", "message": "Service returned an invalid response"}
+        return name, {
+            "status": "error",
+            "message": "Service returned an invalid response",
+        }
 
 
 @app.get("/health")
 def health():
+    """Return the health status of the reporting API."""
     return {"status": "ok", "service": "Reporting API"}
 
 
 @app.post("/report")
 def create_report(payload: ReportRequest):
+    """Collect and combine results from all four calculation services."""
     results = {}
+
     # Parallel calls reduce total waiting time when services are independent.
     with ThreadPoolExecutor(max_workers=4) as pool:
         futures = [
